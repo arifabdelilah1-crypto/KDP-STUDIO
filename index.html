@@ -72,7 +72,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
 
 <div id="app" hidden>
   <header>
-    <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes → ebooks Amazon KDP · v2026.11.23</div></div></div>
+    <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes → ebooks Amazon KDP · v2026.11.29</div></div></div>
     <div class="row"><span id="who" class="muted"></span><button class="ghost small" id="btnOut">Déconnexion</button></div>
   </header>
   <div class="wrap grid">
@@ -84,6 +84,13 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
         <div class="row" style="gap:10px">
           <div style="flex:1"><label>Recettes</label><input id="nN" type="number" value="50" min="5" max="120"></div>
           <div style="flex:2"><label>Nom d'auteur (optionnel)</label><input id="nAuthor" placeholder="auto par blog"></div>
+        </div>
+        <div class="row">
+          <div style="flex:1"><label>Recettes exclusives (%)</label><input id="nEx" type="number" value="25" min="0" max="50" step="5"></div>
+          <div style="flex:2"><label>Style de mise en page</label><select id="nLayout">
+            <option value="modern">Moderne — 1 page par recette</option>
+            <option value="editorial">Éditorial — double page (photo | recette)</option>
+            <option value="classic">Classique — ancienne carte</option></select></div>
         </div>
         <label>Identifiant (auto)</label><input id="nSlug" placeholder="airfryer-anfaenger-de">
         <div style="margin-top:12px"><button id="btnCreate" style="width:100%">Créer et préparer</button></div>
@@ -175,7 +182,8 @@ $("btnCreate").onclick = async () => {
   try {
     const { error } = await sb.from("kdp_books").insert({
       slug, site_id: $("nSite").value, language: "de", marketplace: "amazon.de", theme,
-      target_recipes: Math.max(5, Math.min(120, +$("nN").value || 50)), author_name: $("nAuthor").value.trim() || null });
+      target_recipes: Math.max(5, Math.min(120, +$("nN").value || 50)), author_name: $("nAuthor").value.trim() || null,
+      files: { exclusive_pct: Math.max(0, Math.min(50, +$("nEx").value || 0)), layout: $("nLayout").value } });
     if (error) throw new Error(error.code === "23505" ? "Cet identifiant existe déjà" : error.message);
     await call("prepare", slug);
     toast("Préparation lancée (5–15 min)");
@@ -321,7 +329,7 @@ async function openBook(slug) {
     h += `<details style="margin-top:18px"><summary class="muted">Recettes (${ok.length} retenues${bad.length ? `, ${bad.length} écartées` : ""})</summary>
       <table><tr><th>Code</th><th>Recette</th><th>Chapitre</th><th>Statut</th></tr>
       ${(recs || []).filter((r) => r.error !== "reserve not needed").map((r) => `<tr><td>${esc(r.code || "")}</td>
-        <td>${r.title ? esc(r.title) : `<a href="${esc(r.source_url)}" target="_blank">${esc(r.source_url.split("/").filter(Boolean).pop())}</a>`}</td>
+        <td>${r.title ? esc(r.title) + (r.source_url.startsWith("exclusive:") ? ' <span class="muted">✨ exclusive</span>' : "") : `<a href="${esc(r.source_url)}" target="_blank">${esc(r.source_url.split("/").filter(Boolean).pop())}</a>`}</td>
         <td>${esc(r.chapter || "")}</td><td>${r.status === "ok" ? "✅" : `<span class="muted">${esc(r.error || r.status)}</span>`}</td></tr>`).join("")}
       </table></details>`;
   }
