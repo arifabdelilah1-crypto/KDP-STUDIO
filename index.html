@@ -78,7 +78,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
     <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes & coloriage → Amazon KDP · v2026.11.30</div></div></div>
     <div class="row"><span id="who" class="muted"></span><button class="ghost small" id="btnOut">Déconnexion</button></div>
   </header>
-  <nav class="tabs"><button data-tab="recipe" class="on">📚 Livres de recettes</button><button data-tab="coloring">🎨 Coloriage enfants</button></nav>
+  <nav class="tabs"><button data-tab="recipe" class="on">📚 Livres de recettes</button><button data-tab="coloring">🎨 Coloriage enfants</button><button data-tab="sudoku">🔢 Sudoku</button></nav>
   <div class="wrap grid">
     <aside>
       <div class="card" id="newRecipe">
@@ -98,6 +98,23 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
         </div>
         <label>Identifiant (auto)</label><input id="nSlug" placeholder="airfryer-anfaenger-de">
         <div style="margin-top:12px"><button id="btnCreate" style="width:100%">Créer et préparer</button></div>
+      </div>
+      <div class="card" id="newSudoku" hidden>
+        <h3>Nouveau livre de sudoku</h3>
+        <label>Angle du livre</label><input id="sTheme" placeholder="Sudoku Großdruck für Senioren">
+        <div class="row" style="gap:10px">
+          <div style="flex:1"><label>Grilles</label><input id="sN" type="number" value="100" min="20" max="400"></div>
+          <div style="flex:2"><label>Difficulté</label><select id="sMix"><option value="progressive">Progressive (facile → expert)</option>
+            <option value="easy">Facile</option><option value="medium">Moyen</option><option value="hard">Difficile</option><option value="expert">Expert</option></select></div>
+        </div>
+        <div class="row" style="gap:10px">
+          <div style="flex:2"><label>Grilles par page</label><select id="sPer"><option value="1">1 — gros caractères (seniors)</option>
+            <option value="2">2 par page</option><option value="4">4 par page (compact)</option></select></div>
+          <div style="flex:1"><label>Langue</label><select id="sLang"><option value="de">Allemand</option><option value="fr">Français</option><option value="en">English</option></select></div>
+        </div>
+        <label>Nom d'auteur</label><input id="sAuthor" placeholder="ex: Lena Brandt">
+        <div class="muted" style="margin-top:8px">Aucune image à faire : grilles, solutions et couverture sont générées automatiquement. Lien de téléchargement en ~5 min.</div>
+        <div style="margin-top:12px"><button id="btnCreateS" style="width:100%">Créer le livre</button></div>
       </div>
       <div class="card" id="newColoring" hidden>
         <h3>Nouveau livre de coloriage</h3>
@@ -181,7 +198,7 @@ async function loadBooks() {
   const { data, error } = await sb.from("kdp_books").select("id,slug,theme,title,status,language,parent_book_id,cost_mad,created_at,target_recipes,files")
     .is("parent_book_id", null).order("created_at", { ascending: false });
   if (error) { $("books").innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
-  books = (data || []).filter((b) => ((b.files || {}).kind === "coloring") === (TAB === "coloring"));
+  books = (data || []).filter((b) => ((b.files || {}).kind || "recipe") === TAB);
   $("books").innerHTML = books.length ? books.map((b) => `
     <div class="book ${current === b.slug ? "sel" : ""}" data-slug="${esc(b.slug)}">
       <b>${esc(b.title || b.theme)}</b>
@@ -192,7 +209,7 @@ async function loadBooks() {
 function setTab(t) {
   TAB = t; localStorage.setItem("kdpTab", t);
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  $("newRecipe").hidden = t !== "recipe"; $("newColoring").hidden = t !== "coloring";
+  $("newRecipe").hidden = t !== "recipe"; $("newColoring").hidden = t !== "coloring"; $("newSudoku").hidden = t !== "sudoku";
   current = null; $("detail").innerHTML = `<div class="muted">Choisis un livre ou crée-en un.</div>`;
   loadBooks();
 }
@@ -215,6 +232,24 @@ $("btnCreateC").onclick = async () => {
     await loadBooks(); openBook(slug);
   } catch (e) { toast("❌ " + e.message); }
   $("btnCreateC").disabled = false;
+};
+$("btnCreateS").onclick = async () => {
+  const lang = $("sLang").value, theme = $("sTheme").value.trim() || { de: "Sudoku Großdruck", fr: "Sudoku gros caractères", en: "Large Print Sudoku" }[lang];
+  const n = Math.max(20, Math.min(400, +$("sN").value || 100));
+  const slug = slugify(theme + "-" + n + "-" + $("sMix").value + "-" + lang);
+  $("btnCreateS").disabled = true;
+  try {
+    const { error } = await sb.from("kdp_books").insert({
+      slug, site_id: null, language: lang, marketplace: { de: "amazon.de", fr: "amazon.fr", en: "amazon.com" }[lang], theme,
+      target_recipes: n, author_name: $("sAuthor").value.trim() || null,
+      trim_size: "8.5x11", paper: "white", interior_bleed: false, make_ebook: false, make_paperback: true,
+      files: { kind: "sudoku", mix: $("sMix").value, per_page: +$("sPer").value } });
+    if (error) throw new Error(error.code === "23505" ? "Ce livre existe déjà" : error.message);
+    await call("prepare", slug);
+    toast("Création lancée (~5 min)");
+    await loadBooks(); openBook(slug);
+  } catch (e) { toast("❌ " + e.message); }
+  $("btnCreateS").disabled = false;
 };
 $("btnRefresh").onclick = () => { loadBooks(); if (current) openBook(current); };
 
@@ -304,7 +339,7 @@ async function openBook(slug) {
   const ok = (recs || []).filter((r) => r.status === "ok");
   const bad = (recs || []).filter((r) => ["failed", "skip"].includes(r.status) && r.error !== "reserve not needed");
   const files = b.files || {};
-  const KID = files.kind === "coloring", UNIT = KID ? "dessins" : "recettes";
+  const KID = files.kind === "coloring", SDK = files.kind === "sudoku", UNIT = KID ? "dessins" : SDK ? "grilles" : "recettes";
 
   let h = `<div class="row" style="justify-content:space-between"><div><h2>${esc(b.title || b.theme)}</h2>
     <div class="muted">${esc(b.slug)} · ${esc(b.marketplace)} · ${ok.length}/${b.target_recipes} ${UNIT} · coût ${(+b.cost_mad).toFixed(2)} MAD</div></div>${badge(b.status)}</div>`;
@@ -373,7 +408,7 @@ async function openBook(slug) {
 
   // recipes table
   if (recs?.length) {
-    h += `<details style="margin-top:18px"><summary class="muted">${KID ? "Dessins" : "Recettes"} (${ok.length} retenu(e)s${bad.length ? `, ${bad.length} écartées` : ""})</summary>
+    h += `<details style="margin-top:18px"><summary class="muted">${KID ? "Dessins" : SDK ? "Grilles" : "Recettes"} (${ok.length} retenu(e)s${bad.length ? `, ${bad.length} écartées` : ""})</summary>
       <table><tr><th>Code</th><th>Recette</th><th>Chapitre</th><th>Statut</th></tr>
       ${(recs || []).filter((r) => r.error !== "reserve not needed").map((r) => `<tr><td>${esc(r.code || "")}</td>
         <td>${r.title ? esc(r.title) + (r.source_url.startsWith("exclusive:") ? ' <span class="muted">✨ exclusive</span>' : "") : `<a href="${esc(r.source_url)}" target="_blank">${esc(r.source_url.split("/").filter(Boolean).pop())}</a>`}</td>
