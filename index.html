@@ -58,6 +58,9 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
 .thumb .miss{aspect-ratio:4/3;display:grid;place-items:center;background:#f6dcd8;color:var(--bad);font-weight:600}
 .thumb div.t{padding:6px 8px} .thumb b{color:var(--accent)}
 .checks{display:flex;gap:16px} .checks label{display:flex;gap:6px;align-items:center;margin:6px 0;color:var(--ink);font-size:14px} .checks input{width:auto}
+.tabs{display:flex;gap:6px;padding:10px 20px 0;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs button{background:none;color:var(--muted,#777);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 14px;font-weight:700}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--accent,#B5523B)}
 </style>
 </head>
 <body>
@@ -72,12 +75,13 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
 
 <div id="app" hidden>
   <header>
-    <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes → ebooks Amazon KDP · v2026.11.29</div></div></div>
+    <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes & coloriage → Amazon KDP · v2026.11.30</div></div></div>
     <div class="row"><span id="who" class="muted"></span><button class="ghost small" id="btnOut">Déconnexion</button></div>
   </header>
+  <nav class="tabs"><button data-tab="recipe" class="on">📚 Livres de recettes</button><button data-tab="coloring">🎨 Coloriage enfants</button></nav>
   <div class="wrap grid">
     <aside>
-      <div class="card">
+      <div class="card" id="newRecipe">
         <h3>Nouveau livre</h3>
         <label>Blog source</label><select id="nSite"></select>
         <label>Thème du livre</label><input id="nTheme" placeholder="Heißluftfritteuse für Anfänger">
@@ -94,6 +98,20 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
         </div>
         <label>Identifiant (auto)</label><input id="nSlug" placeholder="airfryer-anfaenger-de">
         <div style="margin-top:12px"><button id="btnCreate" style="width:100%">Créer et préparer</button></div>
+      </div>
+      <div class="card" id="newColoring" hidden>
+        <h3>Nouveau livre de coloriage</h3>
+        <label>Thème</label><input id="cTheme" placeholder="Dinosaurier, Einhörner, Bauernhof, Weltraum…">
+        <div class="row" style="gap:10px">
+          <div style="flex:1"><label>Âge</label><select id="cAge"><option value="2-4">2–4 ans</option><option value="4-8" selected>4–8 ans</option><option value="8-12">8–12 ans</option></select></div>
+          <div style="flex:1"><label>Dessins</label><input id="cN" type="number" value="40" min="12" max="100"></div>
+        </div>
+        <div class="row" style="gap:10px">
+          <div style="flex:1"><label>Langue</label><select id="cLang"><option value="de">Allemand</option><option value="fr">Français</option><option value="en">English</option></select></div>
+          <div style="flex:2"><label>Nom d'auteur</label><input id="cAuthor" placeholder="ex: Lena Brandt"></div>
+        </div>
+        <div class="muted" style="margin-top:8px">Broché 8,5×11", noir et blanc, 1 dessin par page de droite (verso blanc).</div>
+        <div style="margin-top:12px"><button id="btnCreateC" style="width:100%">Créer et préparer</button></div>
       </div>
       <div class="card" style="margin-top:14px">
         <div class="row" style="justify-content:space-between"><h3>Mes livres</h3><button class="ghost small" id="btnRefresh">↻</button></div>
@@ -124,6 +142,7 @@ const LABEL = { draft: "Brouillon", queued: "En file d'attente", selecting: "Cho
 const badge = (s) => `<span class="badge ${RUNNING.includes(s) ? "run" : s === "waiting_images" ? "wait" : ["review","ready","published"].includes(s) ? "ok" : s === "failed" ? "bad" : ""}">${RUNNING.includes(s) ? '<span class="spin"></span> ' : ""}${LABEL[s] || s}</span>`;
 
 let sites = [], books = [], current = null, poll = null;
+let TAB = localStorage.getItem("kdpTab") || "recipe";
 
 async function call(command, book, extra = {}) {
   const { data, error } = await sb.functions.invoke("kdp-run", { body: { command, book, ...extra } });
@@ -140,7 +159,7 @@ async function boot() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { $("login").hidden = false; $("app").hidden = true; return; }
   $("login").hidden = true; $("app").hidden = false; $("who").textContent = session.user.email;
-  await loadSites(); await loadBooks();
+  await loadSites(); setTab(TAB);
   const h = location.hash.slice(1); if (h) openBook(h);
 }
 $("btnLogin").onclick = async () => {
@@ -159,10 +178,10 @@ async function loadSites() {
   $("nSite").innerHTML = sites.map((s) => `<option value="${s.id}">${esc(s.domain)}</option>`).join("");
 }
 async function loadBooks() {
-  const { data, error } = await sb.from("kdp_books").select("id,slug,theme,title,status,language,parent_book_id,cost_mad,created_at,target_recipes")
+  const { data, error } = await sb.from("kdp_books").select("id,slug,theme,title,status,language,parent_book_id,cost_mad,created_at,target_recipes,files")
     .is("parent_book_id", null).order("created_at", { ascending: false });
   if (error) { $("books").innerHTML = `<div class="err">${esc(error.message)}</div>`; return; }
-  books = data || [];
+  books = (data || []).filter((b) => ((b.files || {}).kind === "coloring") === (TAB === "coloring"));
   $("books").innerHTML = books.length ? books.map((b) => `
     <div class="book ${current === b.slug ? "sel" : ""}" data-slug="${esc(b.slug)}">
       <b>${esc(b.title || b.theme)}</b>
@@ -170,6 +189,33 @@ async function loadBooks() {
     </div>`).join("") : `<div class="muted">Aucun livre.</div>`;
   document.querySelectorAll(".book").forEach((el) => el.onclick = () => openBook(el.dataset.slug));
 }
+function setTab(t) {
+  TAB = t; localStorage.setItem("kdpTab", t);
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  $("newRecipe").hidden = t !== "recipe"; $("newColoring").hidden = t !== "coloring";
+  current = null; $("detail").innerHTML = `<div class="muted">Choisis un livre ou crée-en un.</div>`;
+  loadBooks();
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => setTab(b.dataset.tab));
+$("btnCreateC").onclick = async () => {
+  const theme = $("cTheme").value.trim(), lang = $("cLang").value;
+  if (!theme) return toast("Écris le thème");
+  const slug = slugify(theme + "-malbuch-" + lang);
+  $("btnCreateC").disabled = true;
+  try {
+    const { error } = await sb.from("kdp_books").insert({
+      slug, site_id: null, language: lang, marketplace: { de: "amazon.de", fr: "amazon.fr", en: "amazon.com" }[lang], theme,
+      target_recipes: Math.max(12, Math.min(100, +$("cN").value || 40)), author_name: $("cAuthor").value.trim() || null,
+      trim_size: "8.5x11", paper: "white", interior_bleed: false, make_ebook: false, make_paperback: true,
+      files: { kind: "coloring", age: $("cAge").value } });
+    if (error) throw new Error(error.code === "23505" ? "Ce livre existe déjà" : error.message);
+    await call("prepare", slug);
+    toast("Préparation lancée (1–3 min)");
+    $("cTheme").value = "";
+    await loadBooks(); openBook(slug);
+  } catch (e) { toast("❌ " + e.message); }
+  $("btnCreateC").disabled = false;
+};
 $("btnRefresh").onclick = () => { loadBooks(); if (current) openBook(current); };
 
 // ───────── create ─────────
@@ -258,9 +304,10 @@ async function openBook(slug) {
   const ok = (recs || []).filter((r) => r.status === "ok");
   const bad = (recs || []).filter((r) => ["failed", "skip"].includes(r.status) && r.error !== "reserve not needed");
   const files = b.files || {};
+  const KID = files.kind === "coloring", UNIT = KID ? "dessins" : "recettes";
 
   let h = `<div class="row" style="justify-content:space-between"><div><h2>${esc(b.title || b.theme)}</h2>
-    <div class="muted">${esc(b.slug)} · ${esc(b.marketplace)} · ${ok.length}/${b.target_recipes} recettes · coût ${(+b.cost_mad).toFixed(2)} MAD</div></div>${badge(b.status)}</div>`;
+    <div class="muted">${esc(b.slug)} · ${esc(b.marketplace)} · ${ok.length}/${b.target_recipes} ${UNIT} · coût ${(+b.cost_mad).toFixed(2)} MAD</div></div>${badge(b.status)}</div>`;
   h += stepper(b.status);
   if (b.error) h += `<div class="err">${esc(b.error)}</div>`;
   const rep = files.images_report;
@@ -289,17 +336,17 @@ async function openBook(slug) {
       3. Partage le dossier → « Tous les utilisateurs disposant du lien » : Lecteur<br>
       4. Colle le lien du dossier ci-dessous → <b>Générer l'ebook</b></div>
       <div class="row"><button class="ghost small" data-act="copyall">Copier tous les prompts</button>
-        <button class="ghost small" data-act="refresh" title="Réécrit les recettes avec DeepSeek (codes et images conservés)">Régénérer les textes</button></div>
-      <div class="prompt"><div class="row" style="justify-content:space-between"><div><span class="code">COVER</span> · Couverture · <b>carré 1:1</b></div>
+        ${KID ? "" : `<button class="ghost small" data-act="refresh" title="Réécrit les recettes avec DeepSeek (codes et images conservés)">Régénérer les textes</button>`}</div>
+      <div class="prompt"><div class="row" style="justify-content:space-between"><div><span class="code">COVER</span> · Couverture · <b>${KID ? "portrait 3:4, en couleur" : "carré 1:1"}</b></div>
         <button class="small" data-copy="cover">Copier</button></div><pre>${esc(files.cover_prompt)}</pre></div>
-      ${ok.map((r) => `<div class="prompt"><div class="row" style="justify-content:space-between"><div><span class="code">${esc(r.code)}</span> · ${esc(r.title)} · <b>paysage 4:3</b></div>
+      ${ok.map((r) => `<div class="prompt"><div class="row" style="justify-content:space-between"><div><span class="code">${esc(r.code)}</span> · ${esc(r.title)} · <b>${KID ? "portrait 3:4" : "paysage 4:3"}</b></div>
         <button class="small" data-copy="${r.id}">Copier</button></div><pre>${esc(r.prompt)}</pre></div>`).join("")}
       <div class="card" style="margin-top:14px;background:#fbf7f0">
-        <h3>Générer l'ebook</h3>
+        <h3>${KID ? "Générer le livre de coloriage" : "Générer l'ebook"}</h3>
         <label>Lien du dossier Google Drive</label><input id="drive" placeholder="https://drive.google.com/drive/folders/…" value="${esc(b.drive_folder || "")}">
         <label>Traductions (livres en plus)</label>
         <div class="checks"><label><input type="checkbox" id="trFr"> Français (amazon.fr)</label><label><input type="checkbox" id="trEn"> English (amazon.com)</label></div>
-        <div class="checks"><label><input type="checkbox" id="blogImg"> Si une image manque, utiliser celle du blog (déconseillé)</label></div>
+        ${KID ? "" : `<div class="checks"><label><input type="checkbox" id="blogImg"> Si une image manque, utiliser celle du blog (déconseillé)</label></div>`}
         <div class="row" style="margin-top:10px"><button class="ghost" data-act="checkimg">1. Reconnaître les images</button>
           <button data-act="finish">2. Générer l'ebook</button></div>
         <div id="imgcheck"></div>
@@ -326,7 +373,7 @@ async function openBook(slug) {
 
   // recipes table
   if (recs?.length) {
-    h += `<details style="margin-top:18px"><summary class="muted">Recettes (${ok.length} retenues${bad.length ? `, ${bad.length} écartées` : ""})</summary>
+    h += `<details style="margin-top:18px"><summary class="muted">${KID ? "Dessins" : "Recettes"} (${ok.length} retenu(e)s${bad.length ? `, ${bad.length} écartées` : ""})</summary>
       <table><tr><th>Code</th><th>Recette</th><th>Chapitre</th><th>Statut</th></tr>
       ${(recs || []).filter((r) => r.error !== "reserve not needed").map((r) => `<tr><td>${esc(r.code || "")}</td>
         <td>${r.title ? esc(r.title) + (r.source_url.startsWith("exclusive:") ? ' <span class="muted">✨ exclusive</span>' : "") : `<a href="${esc(r.source_url)}" target="_blank">${esc(r.source_url.split("/").filter(Boolean).pop())}</a>`}</td>
@@ -366,7 +413,7 @@ async function openBook(slug) {
         const { data: cur } = await sb.from("kdp_books").select("files").eq("id", b.id).single();
         if (cur?.files?.image_map?.folder !== fid) throw new Error("Clique d'abord sur « 1. Vérifier les images »");
         const translate = [$("trFr").checked && "fr", $("trEn").checked && "en"].filter(Boolean).join(",");
-        await call("finish", b.slug, { drive, translate, blog_images: $("blogImg").checked });
+        await call("finish", b.slug, { drive, translate, blog_images: !!$("blogImg")?.checked });
         toast("Création lancée (5–20 min)");
       } else {
         await call(act, b.slug);
