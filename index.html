@@ -61,6 +61,8 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
 .tabs{display:flex;gap:6px;padding:10px 20px 0;background:var(--card);border-bottom:1px solid var(--line)}
 .tabs button{background:none;color:var(--muted,#777);border:0;border-bottom:3px solid transparent;border-radius:0;padding:10px 14px;font-weight:700}
 .tabs button.on{color:var(--ink);border-bottom-color:var(--accent,#B5523B)}
+.kf{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.kf .kv{font-size:14px;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
 </style>
 </head>
 <body>
@@ -78,7 +80,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
     <div class="logo"><span>K</span><div><h3>KDP Studio</h3><div class="muted">Recettes & coloriage → Amazon KDP · v2026.11.30</div></div></div>
     <div class="row"><span id="who" class="muted"></span><button class="ghost small" id="btnOut">Déconnexion</button></div>
   </header>
-  <nav class="tabs"><button data-tab="recipe" class="on">📚 Livres de recettes</button><button data-tab="coloring">🎨 Coloriage enfants</button><button data-tab="sudoku">🔢 Sudoku</button></nav>
+  <nav class="tabs"><button data-tab="recipe" class="on">📚 Livres de recettes</button><button data-tab="coloring">🎨 Coloriage enfants</button><button data-tab="sudoku">🔢 Sudoku</button><button data-tab="journal">📓 Carnet de recettes</button></nav>
   <div class="wrap grid">
     <aside>
       <div class="card" id="newRecipe">
@@ -115,6 +117,22 @@ table{width:100%;border-collapse:collapse;font-size:13px} td,th{padding:6px 4px;
         <label>Nom d'auteur</label><input id="sAuthor" placeholder="ex: Lena Brandt">
         <div class="muted" style="margin-top:8px">Aucune image à faire : grilles, solutions et couverture sont générées automatiquement. Lien de téléchargement en ~5 min.</div>
         <div style="margin-top:12px"><button id="btnCreateS" style="width:100%">Créer le livre</button></div>
+      </div>
+      <div class="card" id="newJournal" hidden>
+        <h3>Nouveau carnet de recettes à remplir</h3>
+        <label>Titre / angle</label><input id="jTheme" placeholder="Mein Rezeptbuch zum Selberschreiben · Omas Rezepte · Backbuch…">
+        <div class="row" style="gap:10px">
+          <div style="flex:1"><label>Pages recettes</label><input id="jN" type="number" value="100" min="20" max="200"></div>
+          <div style="flex:2"><label>Mise en page</label><select id="jPer"><option value="1">1 page par recette</option>
+            <option value="2">2 pages par recette (avec cadre photo)</option></select></div>
+        </div>
+        <div class="row" style="gap:10px">
+          <div style="flex:1"><label>Format</label><select id="jTrim"><option value="8.5x11">8,5×11" (A4)</option><option value="7x10">7×10"</option><option value="6x9">6×9" (compact)</option></select></div>
+          <div style="flex:1"><label>Langue</label><select id="jLang"><option value="de">Allemand</option><option value="fr">Français</option><option value="en">English</option></select></div>
+        </div>
+        <label>Nom d'auteur</label><input id="jAuthor" placeholder="ex: Lena Brandt">
+        <div class="muted" style="margin-top:8px">Sans image : sommaire à remplir, tableaux de conversion, pages recettes et couverture générés automatiquement (~3 min).</div>
+        <div style="margin-top:12px"><button id="btnCreateJ" style="width:100%">Créer le carnet</button></div>
       </div>
       <div class="card" id="newColoring" hidden>
         <h3>Nouveau livre de coloriage</h3>
@@ -159,7 +177,8 @@ const LABEL = { draft: "Brouillon", queued: "En file d'attente", selecting: "Cho
 const badge = (s) => `<span class="badge ${RUNNING.includes(s) ? "run" : s === "waiting_images" ? "wait" : ["review","ready","published"].includes(s) ? "ok" : s === "failed" ? "bad" : ""}">${RUNNING.includes(s) ? '<span class="spin"></span> ' : ""}${LABEL[s] || s}</span>`;
 
 let sites = [], books = [], current = null, poll = null;
-let TAB = localStorage.getItem("kdpTab") || "recipe";
+let TAB = localStorage.getItem("kdpTab") || "recipe", KC = {};
+const safeHtml = (h) => String(h || "").replace(/<(?!\/?(p|b|i|ul|li|br|h4)\b)[^>]*>/gi, "").replace(/\son\w+="[^"]*"/gi, "");
 
 async function call(command, book, extra = {}) {
   const { data, error } = await sb.functions.invoke("kdp-run", { body: { command, book, ...extra } });
@@ -209,7 +228,7 @@ async function loadBooks() {
 function setTab(t) {
   TAB = t; localStorage.setItem("kdpTab", t);
   document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
-  $("newRecipe").hidden = t !== "recipe"; $("newColoring").hidden = t !== "coloring"; $("newSudoku").hidden = t !== "sudoku";
+  $("newRecipe").hidden = t !== "recipe"; $("newColoring").hidden = t !== "coloring"; $("newSudoku").hidden = t !== "sudoku"; $("newJournal").hidden = t !== "journal";
   current = null; $("detail").innerHTML = `<div class="muted">Choisis un livre ou crée-en un.</div>`;
   loadBooks();
 }
@@ -250,6 +269,25 @@ $("btnCreateS").onclick = async () => {
     await loadBooks(); openBook(slug);
   } catch (e) { toast("❌ " + e.message); }
   $("btnCreateS").disabled = false;
+};
+$("btnCreateJ").onclick = async () => {
+  const lang = $("jLang").value;
+  const theme = $("jTheme").value.trim() || { de: "Mein Rezeptbuch zum Selberschreiben", fr: "Mon carnet de recettes à remplir", en: "My Recipe Book to Write In" }[lang];
+  const n = Math.max(20, Math.min(200, +$("jN").value || 100));
+  const slug = slugify(theme + "-" + n + "-" + $("jTrim").value.replace(".", "") + "-" + lang);
+  $("btnCreateJ").disabled = true;
+  try {
+    const { error } = await sb.from("kdp_books").insert({
+      slug, site_id: null, language: lang, marketplace: { de: "amazon.de", fr: "amazon.fr", en: "amazon.com" }[lang], theme,
+      target_recipes: n, author_name: $("jAuthor").value.trim() || null,
+      trim_size: $("jTrim").value, paper: "white", interior_bleed: false, make_ebook: false, make_paperback: true,
+      files: { kind: "journal", per_recipe: +$("jPer").value } });
+    if (error) throw new Error(error.code === "23505" ? "Ce carnet existe déjà" : error.message);
+    await call("prepare", slug);
+    toast("Création lancée (~3 min)");
+    await loadBooks(); openBook(slug);
+  } catch (e) { toast("❌ " + e.message); }
+  $("btnCreateJ").disabled = false;
 };
 $("btnRefresh").onclick = () => { loadBooks(); if (current) openBook(current); };
 
@@ -334,12 +372,12 @@ async function openBook(slug) {
   if (!b) { $("detail").innerHTML = `<div class="muted">Livre introuvable.</div>`; return; }
   const { data: recs } = await sb.from("kdp_book_recipes").select("id,status,chapter,error,source_url,recipe->>title,source->>code,source->>prompt")
     .eq("book_id", b.id).order("position");
-  const { data: kids } = await sb.from("kdp_books").select("slug,language,status,download_token,download_expires_at,downloaded_at,files,page_count,error")
+  const { data: kids } = await sb.from("kdp_books").select("*")
     .eq("parent_book_id", b.id);
   const ok = (recs || []).filter((r) => r.status === "ok");
   const bad = (recs || []).filter((r) => ["failed", "skip"].includes(r.status) && r.error !== "reserve not needed");
   const files = b.files || {};
-  const KID = files.kind === "coloring", SDK = files.kind === "sudoku", UNIT = KID ? "dessins" : SDK ? "grilles" : "recettes";
+  const KID = files.kind === "coloring", SDK = files.kind === "sudoku", UNIT = KID ? "dessins" : SDK ? "grilles" : files.kind === "journal" ? "pages recettes" : "recettes";
 
   let h = `<div class="row" style="justify-content:space-between"><div><h2>${esc(b.title || b.theme)}</h2>
     <div class="muted">${esc(b.slug)} · ${esc(b.marketplace)} · ${ok.length}/${b.target_recipes} ${UNIT} · coût ${(+b.cost_mad).toFixed(2)} MAD</div></div>${badge(b.status)}</div>`;
@@ -388,6 +426,49 @@ async function openBook(slug) {
       </div>${doneImgs ? "</details>" : ""}`;
   }
 
+  // KDP listing sheet: every field in KDP's order, one click to copy
+  const withListing = [b, ...(kids || [])].filter((x) => x.title);
+  if (withListing.length) {
+    KC = {};
+    const kind = files.kind || "recipe";
+    const PAPER = { white: "Black & white interior · white paper", cream: "Black & white interior · cream paper",
+      standard_color: "Standard color interior · white paper", premium_color: "Premium color interior · white paper" };
+    const row = (id, label, val, html) => { KC[id] = { text: String(val ?? ""), html };
+      return `<div class="kf"><div><div class="muted" style="font-size:12px">${esc(label)}</div><div class="kv">${html ? html : esc(String(val ?? "—"))}</div></div>
+        <button class="small ghost" data-kcopy="${id}">Copier</button></div>`; };
+    h += `<h3 style="margin-top:18px">📝 Fiche KDP (copier-coller)</h3>
+      <div class="note">Ouvre KDP → <b>Create → Paperback</b> et remplis dans cet ordre. La description se colle avec sa mise en forme.</div>`;
+    for (const x of withListing) {
+      const xs = x.slug, xf = x.files || {};
+      const lang = { de: "German", fr: "French", en: "English" }[x.language];
+      const plain = (x.description_html || "").replace(/<li>/g, "• ").replace(/<\/(p|li|h4)>|<br\s*\/?>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{3,}/g, "\n\n").trim();
+      h += `<details ${x === withListing[0] ? "open" : ""} style="margin-top:8px"><summary><b>${({ de: "🇩🇪", fr: "🇫🇷", en: "🇬🇧" }[x.language] || "")} ${esc(x.title)}</b> <span class="muted">· ${esc(x.marketplace)}</span></summary>
+        <h4>1. Paperback details</h4>
+        ${row(xs + "lang", "Language", lang)}
+        ${row(xs + "t", "Book title", x.title)}
+        ${row(xs + "st", "Subtitle", x.subtitle)}
+        ${row(xs + "se", "Series (optionnel)", x.series_name)}
+        ${row(xs + "au", "Author", x.author_name)}
+        ${row(xs + "d", "Description (avec mise en forme)", plain, safeHtml(x.description_html))}
+        ${(x.keywords || []).map((k, i) => row(xs + "k" + i, "Keyword " + (i + 1), k)).join("")}
+        ${row(xs + "c", "Categories (choisis-les dans la liste KDP)", (x.categories || []).join("\n"))}
+        ${kind === "coloring" ? row(xs + "age", "Reading age (min – max)", xf.reading_age || xf.age || "4-8") : ""}
+        ${row(xs + "lc", "Low-content book", kind === "journal" ? "Yes (journal à remplir)" : "No")}
+        ${row(xs + "ai", "AI-generated content", kind === "recipe" ? "Texts: AI-generated · Images: AI-generated (Google Flow)" + (x.parent_book_id ? " · Translation: AI-generated" : "")
+          : kind === "coloring" ? "Images: AI-generated (Google Flow) · Text: AI-generated" + (x.parent_book_id ? " · Translation: AI-generated" : "")
+          : "Text (listing): AI-generated · Interior and cover: made by our own program, no AI images")}
+        <h4>2. Paperback content</h4>
+        ${row(xs + "isbn", "Print ISBN", kind === "journal" ? "Low-content: pas d'ISBN nécessaire" : "Get a free KDP ISBN")}
+        ${row(xs + "ink", "Ink and paper type", PAPER[x.paper] || x.paper)}
+        ${row(xs + "trim", "Trim size", x.trim_size.replace("x", " x ") + " in")}
+        ${row(xs + "bl", "Bleed settings", x.interior_bleed ? "Bleed (PDF only)" : "No Bleed")}
+        ${row(xs + "cf", "Paperback cover finish", ["coloring", "recipe"].includes(kind) ? "Glossy" : "Matte")}
+        ${row(xs + "pg", "Pages (contrôle)", x.page_count ? x.page_count + " pages" : "—")}
+        ${row(xs + "files", "Fichiers à uploader (dans le .zip)", "Manuscript: *-interior.pdf · Cover: *-paperback-cover.pdf")}
+        </details>`;
+    }
+  }
+
   // downloads
   const all = [b, ...(kids || [])];
   if (all.some((x) => x.download_token || x.downloaded_at)) {
@@ -418,6 +499,15 @@ async function openBook(slug) {
   $("detail").innerHTML = h;
 
   // actions
+  $("detail").querySelectorAll("[data-kcopy]").forEach((el) => el.onclick = async () => {
+    const v = KC[el.dataset.kcopy];
+    try {
+      if (v.html && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([v.html], { type: "text/html" }), "text/plain": new Blob([v.text], { type: "text/plain" }) })]);
+      else await navigator.clipboard.writeText(v.text);
+      toast("Copié"); el.textContent = "✓ Copié";
+    } catch { toast("Copie bloquée par le navigateur"); }
+  });
   $("detail").querySelectorAll("[data-copy]").forEach((el) => el.onclick = () => {
     const t = el.dataset.copy === "cover" ? files.cover_prompt : ok.find((r) => String(r.id) === el.dataset.copy).prompt;
     navigator.clipboard.writeText(t); toast("Prompt copié");
