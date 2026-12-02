@@ -443,6 +443,14 @@ async function openBook(slug) {
       const lang = { de: "German", fr: "French", en: "English" }[x.language];
       const plain = (x.description_html || "").replace(/<li>/g, "• ").replace(/<\/(p|li|h4)>|<br\s*\/?>/g, "\n").replace(/<[^>]+>/g, "").replace(/\n{3,}/g, "\n\n").trim();
       h += `<details ${x === withListing[0] ? "open" : ""} style="margin-top:8px"><summary><b>${({ de: "🇩🇪", fr: "🇫🇷", en: "🇬🇧" }[x.language] || "")} ${esc(x.title)}</b> <span class="muted">· ${esc(x.marketplace)}</span></summary>
+        ${(() => { const S = xf.seo; if (!S) return `<div class="note">Score SEO pas encore calculé. <button class="small ghost" data-seo="${xs}">Calculer le SEO + fiche Etsy</button></div>`;
+          const col = S.score >= 80 ? "#1f8a4c" : S.score >= 60 ? "#c27c0e" : "#b3261e";
+          return `<div class="note"><b style="color:${col};font-size:18px">SEO ${S.score}/100</b>
+            ${S.coverage != null ? ` · couvre <b>${Math.round(S.coverage * 100)} %</b> des 15 recherches Google les plus fréquentes` : ""}
+            <button class="small ghost" data-seo="${xs}" style="float:right">Recalculer</button>
+            ${(S.errors || []).map((e) => `<div style="color:#b3261e">✖ ${esc(e)}</div>`).join("")}
+            ${(S.warnings || []).map((e) => `<div class="muted">⚠ ${esc(e)}</div>`).join("")}
+            ${(S.top_searches || []).length ? `<div class="muted" style="margin-top:6px">Vraies recherches (Google DE) : ${S.top_searches.map(esc).join(" · ")}</div>` : ""}</div>`; })()}
         <h4>1. Paperback details</h4>
         ${row(xs + "lang", "Language", lang)}
         ${row(xs + "t", "Book title", x.title)}
@@ -465,6 +473,16 @@ async function openBook(slug) {
         ${row(xs + "cf", "Paperback cover finish", ["coloring", "recipe"].includes(kind) ? "Glossy" : "Matte")}
         ${row(xs + "pg", "Pages (contrôle)", x.page_count ? x.page_count + " pages" : "—")}
         ${row(xs + "files", "Fichiers à uploader (dans le .zip)", "Manuscript: *-interior.pdf · Cover: *-paperback-cover.pdf")}
+        ${(() => { const E = xf.etsy; if (!E || !E.title) return "";
+          const at = E.attributes || {};
+          return `<h4>3. Fiche Etsy (produit numérique PDF)</h4>
+            ${(E.issues || []).length ? `<div class="muted">⚠ ${E.issues.map(esc).join(" · ")}</div>` : ""}
+            ${row(xs + "et", "Title (" + E.title.length + "/140)", E.title)}
+            ${row(xs + "etags", "13 tags (colle-les un par un, ou tous d'un coup séparés par des virgules)", (E.tags || []).join(", "))}
+            ${row(xs + "ed", "Description", E.description)}
+            ${row(xs + "eat", "Attributs à régler", ["occasion", "holiday", "recipient", "style"].filter((k) => at[k]).map((k) => k + ": " + at[k]).join("\n") || "—")}
+            ${row(xs + "esec", "Section de boutique", E.section)}
+            ${row(xs + "eai", "Mention IA (honnêteté Etsy)", E.ai_note)}`; })()}
         </details>`;
     }
   }
@@ -499,6 +517,12 @@ async function openBook(slug) {
   $("detail").innerHTML = h;
 
   // actions
+  $("detail").querySelectorAll("[data-seo]").forEach((el) => el.onclick = async () => {
+    el.disabled = true;
+    try { await call("seo", el.dataset.seo); toast("SEO en cours de calcul (~1 min), la fiche se met à jour"); }
+    catch (e) { toast("❌ " + e.message); el.disabled = false; }
+    setTimeout(() => openBook(current), 75000);
+  });
   $("detail").querySelectorAll("[data-kcopy]").forEach((el) => el.onclick = async () => {
     const v = KC[el.dataset.kcopy];
     try {
