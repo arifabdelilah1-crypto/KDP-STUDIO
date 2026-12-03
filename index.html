@@ -473,7 +473,7 @@ async function openBook(slug) {
         ${row(xs + "cf", "Paperback cover finish", ["coloring", "recipe"].includes(kind) ? "Glossy" : "Matte")}
         ${row(xs + "pg", "Pages (contrôle)", x.page_count ? x.page_count + " pages" : "—")}
         ${row(xs + "files", "Fichiers à uploader (dans le .zip)", "Manuscript: *-interior.pdf · Cover: *-paperback-cover.pdf")}
-        ${(() => { const E = xf.etsy; if (!E || !E.title) return "";
+        ${(() => { const E = xf.etsy; if (E && E.blocked) return `<h4>3. Etsy</h4><div class="note">⛔ ${esc(E.blocked)}</div>`; if (!E || !E.title) return "";
           const at = E.attributes || {};
           return `<h4>3. Fiche Etsy (produit numérique PDF)</h4>
             ${(E.issues || []).length ? `<div class="muted">⚠ ${E.issues.map(esc).join(" · ")}</div>` : ""}
